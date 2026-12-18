@@ -427,7 +427,8 @@ onmessage = async ({ data }) => {
         else throw e;
       }
     } else if (data.type === 'run') {
-      const opts = { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5, task: data.task };
+      // words: one window of at most 30 s, with a time for every word (cross-attention alignment)
+      const opts = data.words ? { return_timestamps: 'word', task: data.task } : { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5, task: data.task };
       if (data.language) opts.language = data.language;
       const out = await asr(data.audio, opts);
       postMessage({ type: 'result', id: data.id, chunks: out.chunks || [{ timestamp: [0, null], text: out.text }] });
@@ -1420,7 +1421,7 @@ function status(text, frac) {
 
 // split audio into ~60s pieces, cutting at the quietest moment near each boundary
 function pieces(a) {
-  const SR = 16000, target = 60 * SR, win = 8 * SR, hop = SR / 50, res = [];
+  const SR = 16000, target = 24 * SR, win = 4 * SR, hop = SR / 50, res = [];
   let start = 0;
   while (start < a.length) {
     let end = start + target;
@@ -1468,6 +1469,38 @@ function splitChunk(start, end, text, maxChars) {
   return groups.map(g => { const d = (end - start) * g.length / total; const c = { start: t, end: t + d, text: g }; t += d; return c; });
 }
 
+// turn Whisper's timed words into captions: break on pauses, sentence ends and length
+function wordsToCaps(chunks, offset, len, a, maxChars) {
+  const ws = [];
+  for (const c of chunks) {
+    const raw = c.text || '', w = raw.trim(); let [s, e] = c.timestamp || [];
+    if (!w || /^\[.*\]$|^\(.*\)$|^♪+$/.test(w) || s == null) continue;
+    if (e == null || e < s) e = s + 0.3;
+    s = clamp(s, 0, len); e = clamp(e, s + 0.05, len);
+    e = Math.min(e, s + 0.3 + 0.09 * w.length); // Whisper often stretches the last word over the silence after it
+    const prev = ws[ws.length - 1];
+    if (prev && !/^\s/.test(raw) && /^[^\p{L}\p{N}]/u.test(w)) { prev.w += w; continue; } // punctuation belongs to the word before
+    if (prev && s < prev.s) s = prev.s;
+    if (prev && prev.e > s) prev.e = Math.max(prev.s + 0.05, s);
+    ws.push({ w: w.replace(/^♪\s*|\s*♪$/g, ''), s, e, space: /^\s/.test(raw) });
+  }
+  const caps = []; let cur = [];
+  const flush = () => {
+    if (!cur.length) return;
+    const start = offset + cur[0].s, end = offset + Math.max(cur[cur.length - 1].e, cur[0].s + 0.4), d = end - start;
+    const text = cur.map((x, i) => (i && x.space ? ' ' : i && !x.space ? '' : '') + x.w).join('').trim();
+    const spaced = text.split(/\s+/).length === cur.length;
+    caps.push({ start, end, text, wf: spaced && cur.length > 1 ? cur.map(x => [clamp((offset + x.s - start) / d, 0, 1), clamp((offset + x.e - start) / d, 0, 1)]) : null });
+    cur = [];
+  };
+  for (const x of ws) {
+    const prev = cur[cur.length - 1], textLen = cur.reduce((n, y) => n + y.w.length + 1, 0);
+    if (prev && (x.s - prev.e > 0.7 || textLen + x.w.length > maxChars || /[.?!。？！]$/.test(prev.w) && textLen > maxChars * 0.4)) flush();
+    cur.push(x);
+  }
+  flush();
+  return caps;
+}
 function wordFracs(a, s, e, text) {
   const tk = text.trim().split(/\s+/).filter(Boolean); if (tk.length < 2) return null;
   const SR = 16000, hop = 320, i0 = Math.floor(s * SR), i1 = Math.min(a.length, Math.floor(e * SR));
@@ -1492,7 +1525,7 @@ async function generate(only) {
   try {
     const device = navigator.gpu && (await navigator.gpu.requestAdapter().catch(() => null)) ? 'webgpu' : 'wasm';
     status('Loading speech model…', null);
-    const ready = await ask({ type: 'load', model: $('model').value, device });
+    const ready = await ask({ type: 'load', model: $('model').value + '_timestamped', device });
     const maxChars = Math.max(10, +$('maxChars').value || 42), lang = $('lang').value || null, task = $('task').value;
     let made = 0;
     for (const id of ids) {
@@ -1507,16 +1540,9 @@ async function generate(only) {
         const offset = p.start / 16000, len = (p.end - p.start) / 16000;
         if (p.rms > 0.002) {
           const segA = a.slice(p.start, p.end);
-          const res = await ask({ type: 'run', audio: segA, language: lang, task, id: p.start }, [segA.buffer]);
+          const res = await ask({ type: 'run', audio: segA, language: lang, task, id: p.start, words: true }, [segA.buffer]);
           if (!running) break;
-          let prev = '';
-          for (const c of res.chunks) {
-            const txt = (c.text || '').trim();
-            if (!txt || txt === prev || /^\[.*\]$|^\(.*\)$|^♪+$/.test(txt)) continue;
-            prev = txt;
-            const s = offset + (c.timestamp[0] ?? 0), e = offset + Math.min(c.timestamp[1] ?? len, len);
-            for (const cap of splitChunk(s, Math.max(e, s + 0.5), txt.replace(/^♪\s*|\s*♪$/g, ''), maxChars)) { cap.wf = wordFracs(a, cap.start, cap.end, cap.text); cap.m = id; caps.push(cap); made++; }
-          }
+          for (const cap of wordsToCaps(res.chunks, offset, len, a, maxChars)) { cap.m = id; caps.push(cap); made++; }
           render();
         }
         done += len;

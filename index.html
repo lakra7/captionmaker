@@ -316,7 +316,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-bet
             <label class="f">Outline<input type="range" id="sOutline" min="0" max="0.25" step="0.01"></label>
             <div><label class="check"><input type="checkbox" id="sUpper">UPPERCASE</label><label class="check"><input type="checkbox" id="sShadow">Shadow</label></div>
           </div>
-          <p class="hint">Word timing is estimated from where speech is loudest inside each caption. Retime a caption in the list if a word looks early or late.</p>
+          <p class="hint">Your choice shows on the video straight away. Until you generate captions, the preview shows a sample line in this style. Word timing is estimated from where speech is loudest inside each caption.</p>
         </div>
       </div>
 
@@ -583,7 +583,7 @@ function drawPresets(now = performance.now()) {
     b.setAttribute('aria-pressed', st.preset === b.dataset.p);
   });
 }
-$('presets').addEventListener('click', e => { const b = e.target.closest('.preset'); if (!b) return; st = { preset: b.dataset.p, ...PRESETS[b.dataset.p] }; syncStyleUI(); });
+$('presets').addEventListener('click', e => { const b = e.target.closest('.preset'); if (!b) return; st = { preset: b.dataset.p, ...PRESETS[b.dataset.p] }; syncStyleUI(); showCaptionNow(true); });
 const DEMO = [{ start: 0, end: 2.4, text: 'Captions that move' }, { start: 2.4, end: 5, text: 'with every single word' }, { start: 5, end: 7.6, text: 'right in your browser' }];
 function heroDemo(now) {
   const cv = $('demo'), ctx = cv.getContext('2d'), t = reduce ? 1.5 : (now / 1000) % 7.6;
@@ -594,6 +594,7 @@ function ambient(now) {
   if (!document.hidden) {
     const hero = $('demo').getBoundingClientRect(); if (hero.bottom > 0 && hero.top < innerHeight) heroDemo(now);
     if (!$('presets').closest('.pane').hidden && $('editor').classList.contains('on')) drawPresets(now);
+    if ($('editor').classList.contains('on') && !P.playing && !caps.length && $('showCaps').checked && clips.length) redraw();
   }
   if (!reduce) requestAnimationFrame(ambient);
 }
@@ -608,7 +609,7 @@ function syncStyleUI() {
 for (const [id, k] of Object.entries(SC)) $(id).addEventListener('input', e => {
   const el = e.target; let v = el.type === 'checkbox' ? el.checked : el.value;
   if (['words', 'size', 'y', 'outline'].includes(k)) v = +v;
-  st[k] = v; st.preset = null; ensureFont(st.font); saveStyle(); drawPresets(); redraw();
+  st[k] = v; st.preset = null; ensureFont(st.font); saveStyle(); drawPresets(); redraw(); showCaptionNow(false);
 });
 $('showCaps').addEventListener('change', redraw);
 
@@ -623,15 +624,15 @@ document.querySelector('.tabs').addEventListener('click', e => { const b = e.tar
 // ================= looks: filters, effects, transitions =================
 const FILTERS = {
   none: { name: 'None', css: '' },
-  vivid: { name: 'Vivid', css: 'saturate(1.45) contrast(1.08)' },
-  punch: { name: 'Punchy', css: 'contrast(1.3) saturate(1.3)' },
-  gold: { name: 'Golden', css: 'saturate(1.15) contrast(1.05)', tint: 'rgba(255,150,40,.3)' },
-  arctic: { name: 'Arctic', css: 'saturate(1.05) brightness(1.03)', tint: 'rgba(40,140,255,.3)' },
-  dusk: { name: 'Dusk', css: 'saturate(1.3) hue-rotate(-12deg) contrast(1.05)', tint: 'rgba(255,60,120,.18)' },
-  fresh: { name: 'Fresh', css: 'saturate(1.2) brightness(1.05) hue-rotate(8deg)', tint: 'rgba(60,255,180,.12)' },
-  film: { name: 'Film', css: 'contrast(1.1) saturate(.9) sepia(.15)', tint: 'rgba(0,90,110,.2)' },
-  retro: { name: 'Retro', css: 'sepia(.45) saturate(1.25) contrast(1.05)', tint: 'rgba(255,120,60,.12)' },
-  faded: { name: 'Faded', css: 'contrast(.82) saturate(.75) brightness(1.08)' },
+  vivid: { name: 'Vivid', css: 'saturate(1.7) contrast(1.12)' },
+  punch: { name: 'Punchy', css: 'contrast(1.45) saturate(1.4) brightness(.97)' },
+  gold: { name: 'Golden', css: 'saturate(1.15) contrast(1.05)', tint: 'rgba(255,150,40,.55)' },
+  arctic: { name: 'Arctic', css: 'saturate(1.05) brightness(1.03)', tint: 'rgba(40,140,255,.55)' },
+  dusk: { name: 'Dusk', css: 'saturate(1.3) hue-rotate(-12deg) contrast(1.05)', tint: 'rgba(255,60,120,.35)' },
+  fresh: { name: 'Fresh', css: 'saturate(1.2) brightness(1.05) hue-rotate(8deg)', tint: 'rgba(60,255,180,.3)' },
+  film: { name: 'Film', css: 'contrast(1.1) saturate(.9) sepia(.15)', tint: 'rgba(0,90,110,.4)' },
+  retro: { name: 'Retro', css: 'sepia(.6) saturate(1.3) contrast(1.08)', tint: 'rgba(255,120,60,.25)' },
+  faded: { name: 'Faded', css: 'contrast(.72) saturate(.6) brightness(1.12)' },
   mono: { name: 'Mono', css: 'grayscale(1) contrast(1.12)' },
   noir: { name: 'Noir', css: 'grayscale(1) contrast(1.55) brightness(.88)' },
 };
@@ -1005,7 +1006,7 @@ class Engine {
       else x.drawImage(this.base, 0, 0);
     } else this.lastClip = -1;
     layers.forEach((L, i) => { if (T >= L.at && T < L.at + L.len) { const b = drawLayer(x, W, H, L, T, this); if (b) this.boxes.push({ i, ...b }); } });
-    if (this.caps) drawCaptions(x, W, H, T, st, capList());
+    if (this.caps) { const cl = capList(); if (cl.length) drawCaptions(x, W, H, T, st, cl); else if (!this.exp) drawCaptions(x, W, H, Math.min((performance.now() / 1000) % 3.6, 3.1), st, SAMPLE); }
     if (!this.exp && sel.k === 'layer') { const b = this.boxes.find(b => b.i === sel.i); if (b) { x.save(); x.setLineDash([8, 6]); x.lineWidth = 2; x.strokeStyle = '#b8f5d0'; x.strokeRect(b.cx - b.w / 2 - 4, b.cy - b.h / 2 - 4, b.w + 8, b.h + 8); x.restore(); } }
   }
   dispose() { for (const e of this.els.values()) { e.pause(); e.removeAttribute('src'); e.load(); } this.els.clear(); this.actx && this.actx.close(); }
@@ -1043,9 +1044,17 @@ function playOut() {
   $('play').innerHTML = '❚❚ Pause';
   requestAnimationFrame(loop);
 }
-function pause() { P.playing = false; $('play').innerHTML = '▶ Play'; P.sync(P.T); redraw(); }
-function loop(now) { if (!P.playing) return; P.caps = $('showCaps').checked; P.step(now); updateUI(); if (P.playing) requestAnimationFrame(loop); else pause(); }
-$('play').onclick = () => P.playing ? pause() : playOut();
+// show a choice on the video right away: jump to where it can be seen and play a short bit
+function playSnippet(from, len) { if (reduce) { seekOut(from); return; } P.T = clamp(from, 0, total()); P.stopAt = Math.min(total(), P.T + len); if (!P.playing) playOut(); }
+function showCaptionNow(play) {
+  const cl = capList(); if (!cl.length || !clips.length) return;
+  if (!cl.some(c => P.T >= c.start && P.T < c.end)) { const c = cl.find(c => c.end > P.T) || cl[0]; seekOut(c.start + 0.05); }
+  if (play && !P.playing) playSnippet(P.T, 3);
+}
+function showClipNow() { if (sel.k !== 'clip' || !clips[sel.i] || fxAll && clips.length > 1 && locate(P.T)) return; const l = locate(P.T); if (!l || l.i !== sel.i) seekOut(clipStart(sel.i) + Math.min(0.3, clipLen(clips[sel.i]) / 3)); }
+function pause() { P.stopAt = null; P.playing = false; $('play').innerHTML = '▶ Play'; P.sync(P.T); redraw(); }
+function loop(now) { if (!P.playing) return; P.caps = $('showCaps').checked; P.step(now); if (P.stopAt != null && P.T >= P.stopAt) P.playing = false; updateUI(); if (P.playing) requestAnimationFrame(loop); else pause(); }
+$('play').onclick = () => { P.stopAt = null; P.playing ? pause() : playOut(); };
 function updateUI() {
   $('time').textContent = dur1(P.T) + ' / ' + dur1(total());
   const ph = $('ph'); if (ph) ph.style.left = (P.T * pps) + 'px';
@@ -1233,7 +1242,7 @@ function fxHtml() {
   const o = selObj(), visual = sel.k === 'clip' && M(o?.m)?.kind !== 'bg' || sel.k === 'layer' && o?.type === 'media';
   if (!visual) return '<div class="empty">Select a video clip, photo or overlay on the timeline to add filters, effects, transitions or background removal.</div>';
   const clip = sel.k === 'clip';
-  return `<div class="sec"><h3>Filters</h3><div class="fgrid" id="fgrid">${Object.entries(FILTERS).map(([k, f]) => `<button data-filter="${k}" aria-pressed="${o.filter === k}"><canvas width="96" height="96"></canvas><span>${f.name}</span></button>`).join('')}</div>
+  return `${clip && clips.length > 1 ? `<label class="check" style="margin-bottom:6px"><input type="checkbox" id="fxAll"${fxAll ? ' checked' : ''}>Apply filters, effects and background to all ${clips.length} clips</label>` : ''}<div class="sec"><h3>Filters</h3><div class="fgrid" id="fgrid">${Object.entries(FILTERS).map(([k, f]) => `<button data-filter="${k}" aria-pressed="${o.filter === k}"><canvas width="96" height="96"></canvas><span>${f.name}</span></button>`).join('')}</div>
     <div class="grid2" style="margin-top:14px">${F('Brightness', R('adj.b', -0.5, 0.5, 0.01))}${F('Contrast', R('adj.c', -0.5, 0.8, 0.01))}${F('Saturation', R('adj.s', -1, 1, 0.01))}${F('Warmth', R('adj.w', -0.6, 0.6, 0.01))}</div></div>
     ${clip ? `<div class="sec"><h3>Effects</h3><div class="chips">${EFFECTS.map(([k, n]) => `<label><input type="checkbox" data-fx="${k}"${o.fx.includes(k) ? ' checked' : ''}>${n}</label>`).join('')}</div></div>
     <div class="sec"><h3>Transition into this clip</h3>${sel.i === 0 ? '<p class="hint" style="margin:0">The first clip has nothing before it. Select a later clip to add a transition.</p>' : F('Style', S('trans', TRANS))}</div>` : ''}
@@ -1253,7 +1262,7 @@ function fillPane(pane, o) {
 function renderInspector() {
   const pe = $('paneEdit'), pf = $('paneFx'), o = selObj();
   if (!pe.hidden) { const key = sel.k + sel.i + (o && (o.type || '')) + (sel.k === 'clip' && clips.length) + (sel.k === 'clip' && o && M(o.m)?.kind); if (pe._key !== key) { pe.innerHTML = editHtml(); pe._key = key; } if (o) fillPane(pe, o); }
-  if (!pf.hidden) { const key = sel.k + sel.i + (o && o.bg) + (o && o.bgFill) + (o && (o.type || '')); if (pf._key !== key) { pf.innerHTML = fxHtml(); pf._key = key; } if (o) { fillPane(pf, o); filterThumbs(); } }
+  if (!pf.hidden) { const key = sel.k + sel.i + (o && o.bg) + (o && o.bgFill) + (o && (o.type || '')) + clips.length; if (pf._key !== key) { pf.innerHTML = fxHtml(); pf._key = key; } if (o) { fillPane(pf, o); filterThumbs(); } }
 }
 function filterThumbs() {
   const g = $('fgrid'); if (!g) return; const o = selObj();
@@ -1264,7 +1273,9 @@ function filterThumbs() {
     tint(x, 96, 96, { filter: b.dataset.filter });
   });
 }
-let paneBefore = null;
+let paneBefore = null, fxAll = true;
+const ALLKEYS = ['filter', 'adj', 'fx', 'bg', 'bgFill', 'bgColor', 'key', 'sim'];
+function spreadFx() { if (sel.k !== 'clip' || !fxAll) return; const o = clips[sel.i]; clips.forEach(c => { if (c !== o && M(c.m).kind !== 'bg') ALLKEYS.forEach(k => c[k] = JSON.parse(JSON.stringify(o[k]))); }); }
 function onPaneInput(e) {
   const el = e.target.closest('[data-b]'), o = selObj(); if (!el || !o) return;
   if (paneBefore == null) paneBefore = stateStr();
@@ -1272,6 +1283,7 @@ function onPaneInput(e) {
   if (el.dataset.t === 'n') v = +v;
   if (el.dataset.t === 'time') { if (e.type === 'input') return; v = parse(v); if (v == null) return renderInspector(); }
   setP(o, el.dataset.b, v);
+  if (e.currentTarget.id === 'paneFx') { if (el.dataset.b !== 'trans') spreadFx(); showClipNow(); if (el.dataset.b === 'trans' && e.type === 'change' && sel.i > 0 && v !== 'none') playSnippet(Math.max(0, clipStart(sel.i) - 1), 2.2); }
   if (sel.k === 'clip') { const m = M(o.m), max = isFinite(m.dur) ? m.dur : 3600; o.in = clamp(o.in, 0, max - 0.1); o.out = clamp(o.out, o.in + 0.1, max); }
   if (sel.k === 'layer') { o.len = Math.max(0.2, +o.len || 0.2); o.at = Math.max(0, +o.at || 0); if (o.type === 'text') ensureFont(o.font); }
   if (sel.k === 'audio') { const m = M(o.m); o.in = clamp(+o.in || 0, 0, m.dur - 0.2); o.out = clamp(+o.out || m.dur, o.in + 0.2, m.dur); o.at = Math.max(0, +o.at || 0); }
@@ -1281,9 +1293,13 @@ function onPaneInput(e) {
 ['paneEdit', 'paneFx'].forEach(id => { $(id).addEventListener('input', onPaneInput); $(id).addEventListener('change', onPaneInput); });
 $('paneFx').addEventListener('click', e => {
   const o = selObj(), f = e.target.closest('[data-filter]');
-  if (f) { pushHistory(); o.filter = f.dataset.filter; filterThumbs(); renderTL(); redraw(); }
+  if (f) { pushHistory(); o.filter = f.dataset.filter; spreadFx(); showClipNow(); filterThumbs(); renderTL(); redraw(); toast(`${FILTERS[o.filter].name} filter on ${sel.k === 'clip' && fxAll && clips.length > 1 ? 'all clips' : 'this ' + (sel.k === 'clip' ? 'clip' : 'overlay')}`); }
 });
-$('paneFx').addEventListener('change', e => { const fx = e.target.closest('[data-fx]'); if (!fx) return; const o = selObj(); pushHistory(); o.fx = o.fx.filter(k => k !== fx.dataset.fx); if (fx.checked) o.fx.push(fx.dataset.fx); redraw(); });
+$('paneFx').addEventListener('change', e => {
+  if (e.target.id === 'fxAll') { fxAll = e.target.checked; if (fxAll) { pushHistory(); spreadFx(); renderTL(); redraw(); } return; }
+  const fx = e.target.closest('[data-fx]'); if (!fx) return; const o = selObj(); pushHistory(); o.fx = o.fx.filter(k => k !== fx.dataset.fx); if (fx.checked) o.fx.push(fx.dataset.fx); spreadFx();
+  if (fx.checked) { const l = locate(P.T), i = fxAll && l ? l.i : sel.i; playSnippet(clipStart(i), Math.min(2.5, clipLen(clips[i]))); } else redraw();
+});
 $('paneEdit').addEventListener('click', e => {
   const t = e.target.closest('[data-tpl]'); if (t) { const o = selObj(); pushHistory(); const keep = { at: o.at, len: o.len, uid: o.uid, type: 'text' }; Object.assign(o, JSON.parse(JSON.stringify(TEXTS[t.dataset.tpl])), keep, { x: TEXTS[t.dataset.tpl].x ?? o.x, y: TEXTS[t.dataset.tpl].y ?? o.y }); delete o.name; ensureFont(o.font); renderInspector(); renderTL(); redraw(); return; }
   const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act, o = selObj();

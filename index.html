@@ -377,19 +377,64 @@ function status(text, frac) {
   $('stBar').style.width = (frac == null ? 0 : frac * 100) + '%';
 }
 
-// audio extraction: decode at 16 kHz mono
+// audio extraction: decode at 16 kHz mono.
+// First try the browser's own decoder; if it can't read the file (MKV, unusual codecs, very big files), use FFmpeg in the browser.
+async function decodeNative() {
+  const buf = await file.arrayBuffer();
+  const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 16000, 16000);
+  const ab = await ctx.decodeAudioData(buf);
+  if (ab.sampleRate !== 16000) throw new Error('resample failed');
+  const n = ab.length, out = new Float32Array(n);
+  for (let c = 0; c < ab.numberOfChannels; c++) { const d = ab.getChannelData(c); for (let i = 0; i < n; i++) out[i] += d[i] / ab.numberOfChannels; }
+  return out;
+}
+let ff = null;
+async function decodeFFmpeg() {
+  const CORE = window.FF_CORE || 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm/';
+  if (!ff) {
+    status('Loading the video converter (about 30 MB, first time only)…', null);
+    const { FFmpeg } = await import('./vendor/ffmpeg/index.js');
+    ff = new FFmpeg();
+    await ff.load({ coreURL: CORE + 'ffmpeg-core.js', wasmURL: CORE + 'ffmpeg-core.wasm' });
+  }
+  const log = [];
+  const onLog = ({ message }) => { log.push(message); if (log.length > 60) log.shift(); };
+  const onProg = ({ progress }) => { if (progress >= 0 && progress <= 1) status('Pulling the sound out of the video…', progress); };
+  ff.on('log', onLog); ff.on('progress', onProg);
+  status('Pulling the sound out of the video…', 0);
+  let mounted = false;
+  try {
+    await ff.createDir('/in').catch(() => {});
+    try { await ff.mount('WORKERFS', { files: [file] }, '/in'); mounted = true; }
+    catch { await ff.writeFile('/in/' + file.name, new Uint8Array(await file.arrayBuffer())); }
+    const code = await ff.exec(['-i', '/in/' + file.name, '-vn', '-sn', '-dn', '-ac', '1', '-ar', '16000', '-f', 's16le', '/out.pcm']);
+    const text = log.join('\n');
+    if (/does not contain any stream|matches no streams|Output file is empty/i.test(text)) throw new Error('This video has no sound track, so there is nothing to caption.');
+    if (code !== 0) throw new Error('This file could not be read. It may be damaged or use a format that is not supported.');
+    const data = await ff.readFile('/out.pcm');
+    await ff.deleteFile('/out.pcm').catch(() => {});
+    const pcm = new Int16Array(data.buffer, data.byteOffset, data.byteLength >> 1), out = new Float32Array(pcm.length);
+    for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] / 32768;
+    if (!out.length) throw new Error('This video has no sound track, so there is nothing to caption.');
+    return out;
+  } finally {
+    ff.off('log', onLog); ff.off('progress', onProg);
+    if (mounted) await ff.unmount('/in').catch(() => {});
+    else await ff.deleteFile('/in/' + file.name).catch(() => {});
+  }
+}
 async function getAudio() {
   if (audio) return audio;
   status('Reading the sound track…', null);
-  const buf = await file.arrayBuffer();
-  const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  const ctx = new Ctx(1, 16000, 16000);
-  let ab;
-  try { ab = await ctx.decodeAudioData(buf); }
-  catch (e) { throw new Error('This browser could not read the sound in this file. Try Chrome, or convert the video to MP4.'); }
-  const n = ab.length, out = new Float32Array(n);
-  for (let c = 0; c < ab.numberOfChannels; c++) { const d = ab.getChannelData(c); for (let i = 0; i < n; i++) out[i] += d[i] / ab.numberOfChannels; }
-  if (ab.sampleRate !== 16000) throw new Error('Audio could not be resampled.');
+  let out = null;
+  if (file.size < 400 * 1048576 && !/\.(mkv|avi|wmv|flv|ts|mts|m2ts|3gp)$/i.test(file.name)) {
+    try { out = await decodeNative(); } catch (e) { console.warn('Native decode failed, using FFmpeg', e); }
+  }
+  if (!out) {
+    if (location.protocol === 'file:') throw new Error('This file needs the built-in converter, which only works on the website (not when the page is opened from your computer). Open lakra7.github.io/captionmaker instead.');
+    try { out = await decodeFFmpeg(); }
+    catch (e) { if (ff && !/sound track|could not be read/.test(e.message)) { ff.terminate(); ff = null; } throw e; }
+  }
   audio = out;
   return out;
 }

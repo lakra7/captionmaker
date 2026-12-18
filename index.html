@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CaptionMaker</title>
+<meta name="description" content="CaptionMaker turns speech in any video into timed captions, right in your browser. Edit them, then download SRT, VTT or a video with captions burned in.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#0b0b0b,#f4f4f4);--mute:light-dark(#5b5b5b,#a3a3a3);--line:light-dark(#e2e2e2,#262626);--panel:light-dark(#f6f6f6,#151515);--mint:#b8f5d0;--mint-ink:#0b0b0b;--err:#d23b2a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.logo{font-family:"Space Grotesk",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}h2{font-size:clamp(28px,3.6vw,40px)}h3{font-size:19px;line-height:1.25}
+a{color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,3vw,32px)}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #1f9d5a;outline-offset:2px}
+
+/* nav */
+header{border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:10}
+header .wrap{display:flex;align-items:center;gap:24px;height:64px}
+.logo{font-size:22px;text-decoration:none;display:flex;align-items:center;gap:10px}
+.logo i{width:30px;height:22px;border-radius:5px;background:var(--ink);display:grid;place-items:center}
+.logo i::after{content:"";width:16px;height:3px;border-radius:2px;background:var(--mint);box-shadow:0 -5px 0 -0.5px var(--mint)}
+nav{margin-left:auto;display:flex;gap:20px;font-weight:500;font-size:15px}
+nav a{text-decoration:none;padding:10px 0}nav a:hover{text-decoration:underline}
+@media(max-width:560px){nav a:not(:last-child){display:none}}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);border-bottom:1px solid var(--line)}
+.hero .lead{padding:clamp(32px,6vw,72px) clamp(16px,3vw,48px);display:flex;flex-direction:column;justify-content:center;gap:18px;max-width:620px;margin-left:auto}
+.hero .lead p{font-size:17px;color:var(--mute);margin:0;max-width:52ch}
+.hero .field{background:var(--mint);color:var(--mint-ink);padding:clamp(24px,4vw,56px);display:grid;place-items:center}
+.facts{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px;font-weight:500;padding:0;margin:4px 0 0;list-style:none}
+.facts li::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#1f9d5a;margin-right:8px;vertical-align:1px}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}.hero .lead{margin:0;max-width:none}}
+
+/* demo frame in hero */
+.demo{width:100%;max-width:520px;aspect-ratio:16/10;background:#0b0b0b;border-radius:14px;position:relative;overflow:hidden;box-shadow:0 30px 60px -30px rgba(0,0,0,.45)}
+.demo svg{position:absolute;inset:0;width:100%;height:100%}
+.demo .cap{position:absolute;left:50%;bottom:12%;transform:translateX(-50%);background:rgba(0,0,0,.78);color:#fff;font:600 clamp(13px,2.2vw,19px)/1.3 Inter,sans-serif;padding:6px 12px;border-radius:6px;white-space:nowrap;transition:opacity .3s}
+.demo .bar{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(255,255,255,.18)}
+.demo .bar b{display:block;height:100%;width:0;background:var(--mint);animation:fill 12s linear infinite}
+@keyframes fill{to{width:100%}}
+@media(prefers-reduced-motion:reduce){.demo .bar b{animation:none;width:40%}}
+
+/* app */
+#app{padding:48px 0 64px}
+.apphead{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px;margin-bottom:20px}
+.apphead p{margin:6px 0 0;color:var(--mute)}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:48px 20px;text-align:center;background:var(--panel);transition:border-color .15s,background .15s}
+.drop.over{border-color:#1f9d5a;background:light-dark(#effcf4,#0f1f16)}
+.drop h3{font-size:22px;margin-bottom:6px}
+.drop p{margin:0 0 18px;color:var(--mute)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);font-weight:600}
+.btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.btn.mint{background:var(--mint);color:var(--mint-ink);border-color:var(--mint)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px;border-radius:8px}
+.work{display:none;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px;align-items:start}
+.work.on{display:grid}
+@media(max-width:960px){.work{grid-template-columns:minmax(0,1fr)}}
+.player{position:relative;background:#000;border-radius:12px;overflow:hidden}
+.player video{display:block;width:100%;max-height:62vh;background:#000}
+.overlay{position:absolute;left:0;right:0;display:flex;justify-content:center;pointer-events:none;padding:0 6%}
+.overlay span{background:rgba(0,0,0,.78);color:#fff;font-weight:600;line-height:1.3;padding:.25em .6em;border-radius:.3em;text-align:center;white-space:pre-line}
+.overlay span:empty{display:none}
+.filebar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:12px;font-size:14px;color:var(--mute)}
+.filebar b{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.panel{border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--bg)}
+.panel+.panel{margin-top:16px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600}
+select,input[type=text],input[type=number],input[type=search]{min-height:44px;font-size:16px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);width:100%}
+.check{display:flex;align-items:center;gap:8px;font-size:14px;min-height:44px}
+.check input{width:20px;height:20px;accent-color:#1f9d5a}
+.hint{font-size:13px;color:var(--mute);margin:10px 0 0}
+.status{margin-top:14px;font-size:14px}
+.status .row{display:flex;justify-content:space-between;gap:12px}
+.meter{height:10px;border-radius:6px;background:var(--panel);border:1px solid var(--line);overflow:hidden;margin-top:6px}
+.meter b{display:block;height:100%;width:0;background:#1f9d5a;transition:width .25s}
+.err{color:var(--err);font-weight:600}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tools .grow{flex:1 1 180px}
+
+/* caption list */
+.list{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:12px;margin-top:12px}
+.cap-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;padding:10px 12px;border-bottom:1px solid var(--line);align-items:start}
+.cap-row:last-child{border-bottom:0}
+.cap-row.now{background:light-dark(#effcf4,#0f1f16);box-shadow:inset 4px 0 0 #1f9d5a}
+.cap-row .n{font:600 12px/1 Inter;color:var(--mute);padding-top:12px;width:2.2em;text-align:right}
+.times{display:flex;gap:6px;align-items:center;font-size:13px;flex-wrap:wrap}
+.times input{min-height:32px;width:8.8em;font:500 13px/1 ui-monospace,Menlo,monospace;padding:0 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+.cap-row textarea{grid-column:2;width:100%;min-height:44px;resize:vertical;border:1px solid transparent;border-radius:6px;background:transparent;padding:6px;font-size:16px;line-height:1.4}
+.cap-row textarea:hover,.cap-row textarea:focus{border-color:var(--line);background:var(--panel)}
+.cap-row .acts{display:flex;flex-direction:column;gap:4px}
+.icon{width:36px;height:36px;border-radius:8px;border:1px solid var(--line);background:transparent;display:grid;place-items:center;font-size:16px;line-height:1}
+.icon:hover{background:var(--panel)}
+.empty{padding:36px 16px;text-align:center;color:var(--mute)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
+.toast.on{opacity:1}
+
+/* how + faq */
+.band{border-top:1px solid var(--line);padding:64px 0}
+.band.mint{background:var(--mint);color:var(--mint-ink);border:0}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:24px;margin-top:32px;counter-reset:s}
+.steps div{border-top:3px solid currentColor;padding-top:14px}
+.steps div::before{counter-increment:s;content:counter(s);font:700 44px/1 "Space Grotesk";display:block;margin-bottom:10px}
+.steps p{margin:8px 0 0}
+.faq{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:32px}
+@media(max-width:760px){.faq{grid-template-columns:minmax(0,1fr)}}
+details{border-bottom:1px solid var(--line);padding:16px 0}
+summary{font-weight:600;font-size:17px;cursor:pointer;min-height:28px}
+details p{margin:10px 0 0;color:var(--mute);max-width:68ch}
+footer{border-top:1px solid var(--line);padding:28px 0;font-size:14px;color:var(--mute)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-between}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="logo" href="#top"><i></i>CaptionMaker</a>
+  <nav><a href="#how">How it works</a><a href="#faq">FAQ</a><a href="#app">Make captions</a></nav>
+</div></header>
+
+<section class="hero" id="top">
+  <div class="lead">
+    <h1>Captions for your whole video, made in your browser</h1>
+    <p>Drop in a video. CaptionMaker listens to every word, writes timed captions, lets you fix them, and gives you SRT, VTT or a captioned video to download.</p>
+    <div><a class="btn mint" href="#app" style="text-decoration:none">Make captions</a></div>
+    <ul class="facts"><li>Free, no sign-up</li><li>Video never leaves your device</li><li>Around 100 languages</li></ul>
+  </div>
+  <div class="field">
+    <div class="demo" aria-hidden="true">
+      <svg viewBox="0 0 520 325" preserveAspectRatio="xMidYMid slice">
+        <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b3a55"/><stop offset="1" stop-color="#e89a6b"/></linearGradient></defs>
+        <rect width="520" height="325" fill="url(#sky)"/>
+        <circle cx="390" cy="190" r="46" fill="#ffd9a8" opacity=".9"/>
+        <path d="M0 230 L90 170 L160 210 L250 140 L340 215 L420 175 L520 225 V325 H0Z" fill="#1d2536"/>
+        <path d="M0 265 L120 225 L230 258 L330 230 L520 270 V325 H0Z" fill="#111722"/>
+        <g fill="#0b0f17"><circle cx="150" cy="232" r="14"/><rect x="138" y="244" width="24" height="44" rx="10"/></g>
+      </svg>
+      <div class="cap" id="demoCap">Welcome back to the channel</div>
+      <div class="bar"><b></b></div>
+    </div>
+  </div>
+</section>
+
+<main id="app"><div class="wrap">
+  <div class="apphead">
+    <div><h2>Make captions</h2><p>Works best in Chrome or Edge on a laptop or desktop.</p></div>
+  </div>
+
+  <div class="drop" id="drop">
+    <h3>Drop a video or audio file here</h3>
+    <p>MP4, MOV, WebM, MKV, MP3, WAV and more. Long videos are fine.</p>
+    <label class="btn" for="file">Choose file</label>
+    <input type="file" id="file" accept="video/*,audio/*,.mkv" hidden>
+  </div>
+
+  <div class="work" id="work">
+    <div>
+      <div class="player" id="player">
+        <video id="video" controls playsinline></video>
+        <div class="overlay" id="overlay"><span id="ovText"></span></div>
+      </div>
+      <div class="filebar"><b id="fname"></b><span id="fmeta"></span><label class="btn ghost sm" for="file">Change file</label></div>
+
+      <div class="panel" style="margin-top:16px">
+        <h3>Caption style</h3>
+        <div class="grid2" style="margin-top:12px">
+          <label class="f">Text size<select id="stSize"><option value="0.045">Small</option><option value="0.06" selected>Medium</option><option value="0.08">Large</option></select></label>
+          <label class="f">Position<select id="stPos"><option value="bottom" selected>Bottom</option><option value="top">Top</option></select></label>
+          <label class="f">Text colour<select id="stColor"><option value="#ffffff" selected>White</option><option value="#ffe14d">Yellow</option><option value="#b8f5d0">Mint</option></select></label>
+          <label class="check"><input type="checkbox" id="stBox" checked>Dark box behind text</label>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel" id="genPanel">
+        <h3>Generate captions</h3>
+        <div class="grid2" style="margin-top:12px">
+          <label class="f">Spoken language<select id="lang"></select></label>
+          <label class="f">Output<select id="task"><option value="transcribe">Same language</option><option value="translate">Translate to English</option></select></label>
+          <label class="f">Accuracy<select id="model">
+            <option value="onnx-community/whisper-tiny">Fast, quickest download</option>
+            <option value="onnx-community/whisper-base" selected>Balanced (recommended)</option>
+            <option value="onnx-community/whisper-small">Best, slowest and largest</option>
+          </select></label>
+          <label class="f">Max characters per caption<input type="number" id="maxChars" min="16" max="200" value="64"></label>
+        </div>
+        <div class="tools" style="margin-top:14px">
+          <button class="btn mint" id="go">Generate captions</button>
+          <button class="btn ghost" id="stop" hidden>Stop</button>
+        </div>
+        <p class="hint">The speech model downloads once (about 200 MB for Balanced), then your browser keeps it. Everything runs on this device.</p>
+        <div class="status" id="status" hidden>
+          <div class="row"><span id="stText">Starting</span><span id="stPct"></span></div>
+          <div class="meter"><b id="stBar"></b></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="tools">
+          <h3 class="grow">Captions <span id="count" style="color:var(--mute);font-weight:500"></span></h3>
+          <button class="btn ghost sm" id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+          <button class="btn ghost sm" id="add">Add caption</button>
+        </div>
+        <div class="tools" style="margin-top:10px">
+          <input type="search" id="find" class="grow" placeholder="Find text" aria-label="Find text">
+          <input type="text" id="repl" class="grow" placeholder="Replace with" aria-label="Replace with">
+          <button class="btn ghost sm" id="replBtn">Replace all</button>
+        </div>
+        <div class="tools" style="margin-top:10px">
+          <label class="f" style="flex:1 1 140px">Shift all times (seconds)<input type="number" id="shift" step="0.1" value="0"></label>
+          <button class="btn ghost sm" id="shiftBtn" style="align-self:end;min-height:44px">Apply shift</button>
+        </div>
+        <div class="list" id="list"><div class="empty">Captions will appear here as they are made. Click a caption to jump to it.</div></div>
+      </div>
+
+      <div class="panel">
+        <h3>Download</h3>
+        <div class="tools" style="margin-top:12px">
+          <button class="btn" data-dl="srt">SRT</button>
+          <button class="btn" data-dl="vtt">VTT</button>
+          <button class="btn ghost" data-dl="txt">Plain text</button>
+          <button class="btn ghost" id="copy">Copy SRT</button>
+        </div>
+        <div class="tools" style="margin-top:12px">
+          <button class="btn mint" id="burn">Video with captions burned in</button>
+          <button class="btn ghost" id="burnStop" hidden>Cancel</button>
+        </div>
+        <p class="hint" id="burnHint">The video plays through once in the background to record it, so this takes as long as the video.</p>
+      </div>
+    </div>
+  </div>
+</div></main>
+
+<section class="band mint" id="how"><div class="wrap">
+  <h2>From video to captions in four steps</h2>
+  <div class="steps">
+    <div><h3>Drop your video</h3><p>CaptionMaker pulls the sound track out of the file on your own computer. Nothing is uploaded.</p></div>
+    <div><h3>Let it listen</h3><p>An open speech model (Whisper) writes every line with its start and end time, for the whole video.</p></div>
+    <div><h3>Fix and style</h3><p>Correct names, merge or add lines, shift timing, and pick size, colour and position.</p></div>
+    <div><h3>Download</h3><p>Take SRT or VTT for YouTube, Instagram, Premiere or VLC, or a video with captions burned in.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="faq"><div class="wrap faq">
+  <div><h2>Questions</h2></div>
+  <div>
+    <details open><summary>Is my video uploaded anywhere?</summary><p>No. The speech model is downloaded to your browser and runs there. Your video and its sound never leave your device.</p></details>
+    <details><summary>How long does it take?</summary><p>On a recent laptop with Chrome, the Balanced model captions a 10 minute video in a few minutes. Fast is quicker but makes more mistakes. Best is the most accurate and the slowest.</p></details>
+    <details><summary>Which languages work?</summary><p>Around 100, including English, Hindi, Bengali, Tamil, Telugu, Marathi, Spanish, French, Arabic, Japanese and Chinese. Pick the language for best results, or leave it on Detect. You can also turn any of them into English captions.</p></details>
+    <details><summary>Where do I use the SRT file?</summary><p>Upload it as subtitles on YouTube or Facebook, import it into Premiere Pro, DaVinci Resolve or CapCut, or keep it next to the video with the same name so VLC loads it.</p></details>
+    <details><summary>What format is the burned-in video?</summary><p>MP4 where your browser can record it (recent Chrome and Edge), otherwise WebM. It is recorded at real speed, so keep the tab open until it finishes.</p></details>
+  </div>
+</div></section>
+
+<footer><div class="wrap"><span>CaptionMaker</span><span>Speech recognition by the open Whisper model, run in your browser with Transformers.js.</span></div></footer>
+
+<div class="toast" id="toast"></div>
+
+<script type="text/js-worker" id="workerSrc">
+// Classic worker with dynamic import, so the page also works when opened straight from disk.
+let lib = null, asr = null, key = '';
+async function getLib() {
+  if (lib) return lib;
+  lib = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2');
+  lib.env.allowLocalModels = false;
+  try { await caches.open('captionmaker-test'); } catch { lib.env.useBrowserCache = false; }
+  return lib;
+}
+async function load(model, device) {
+  if (asr && key === model + device) return;
+  const { pipeline } = await getLib();
+  const dtype = device === 'webgpu' ? { encoder_model: 'fp32', decoder_model_merged: 'q4' } : 'q8';
+  const files = {};
+  asr = await pipeline('automatic-speech-recognition', model, {
+    device, dtype,
+    progress_callback: p => {
+      if (p.status === 'progress' && p.total) {
+        files[p.file] = [p.loaded, p.total];
+        let l = 0, t = 0; for (const [a, b] of Object.values(files)) { l += a; t += b; }
+        postMessage({ type: 'dl', loaded: l, total: t });
+      }
+    }
+  });
+  key = model + device;
+}
+onmessage = async ({ data }) => {
+  try {
+    if (data.type === 'load') {
+      try { await load(data.model, data.device); postMessage({ type: 'ready', device: data.device }); }
+      catch (e) {
+        if (data.device !== 'wasm') { await load(data.model, 'wasm'); postMessage({ type: 'ready', device: 'wasm' }); }
+        else throw e;
+      }
+    } else if (data.type === 'run') {
+      const opts = { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5, task: data.task };
+      if (data.language) opts.language = data.language;
+      const out = await asr(data.audio, opts);
+      postMessage({ type: 'result', id: data.id, chunks: out.chunks || [{ timestamp: [0, null], text: out.text }] });
+    }
+  } catch (e) { postMessage({ type: 'error', message: String(e && e.message || e) }); }
+};
+</script>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const LANGS = [['','Detect automatically'],['en','English'],['hi','Hindi'],['bn','Bengali'],['ta','Tamil'],['te','Telugu'],['mr','Marathi'],['gu','Gujarati'],['kn','Kannada'],['ml','Malayalam'],['pa','Punjabi'],['ur','Urdu'],['ne','Nepali'],['es','Spanish'],['fr','French'],['de','German'],['it','Italian'],['pt','Portuguese'],['ru','Russian'],['ar','Arabic'],['tr','Turkish'],['id','Indonesian'],['ja','Japanese'],['ko','Korean'],['zh','Chinese'],['nl','Dutch'],['pl','Polish'],['uk','Ukrainian'],['vi','Vietnamese'],['th','Thai']];
+$('lang').innerHTML = LANGS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+
+// hero demo captions
+const DEMO = ['Welcome back to the channel', 'Today we are hiking at sunset', 'Every word becomes a caption', 'Timed to the exact second'];
+let di = 0;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (!reduce) setInterval(() => { const c = $('demoCap'); c.style.opacity = 0; setTimeout(() => { di = (di + 1) % DEMO.length; c.textContent = DEMO[di]; c.style.opacity = 1; }, 300); }, 3000);
+
+// state
+let file = null, url = null, caps = [], history = [], audio = null, running = false, burning = null;
+const video = $('video');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2200); };
+
+// time formatting
+const fmt = (s, sep = ',') => { s = Math.max(0, s); const ms = Math.round(s * 1000); const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, sec = Math.floor(ms / 1000) % 60, r = ms % 1000; return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}${sep}${String(r).padStart(3, '0')}`; };
+const parse = str => { const m = String(str).trim().match(/^(?:(\d+):)?(\d+):(\d+(?:[.,]\d+)?)$/); if (!m) { const n = parseFloat(str); return isNaN(n) ? null : n; } return (+(m[1] || 0)) * 3600 + (+m[2]) * 60 + parseFloat(m[3].replace(',', '.')); };
+const dur = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+
+// wrap caption text into at most two balanced lines
+function lines(text, max = 42) {
+  text = text.trim().replace(/\s+/g, ' ');
+  if (text.length <= max) return text;
+  const words = text.split(' '); let best = text, bd = 1e9;
+  for (let i = 1; i < words.length; i++) { const a = words.slice(0, i).join(' '), b = words.slice(i).join(' '); const d = Math.abs(a.length - b.length); if (d < bd) { bd = d; best = a + '\n' + b; } }
+  return best;
+}
+
+// file loading
+function loadFile(f) {
+  if (!f) return;
+  if (running || burning) { toast('Wait for the current job to finish'); return; }
+  file = f; audio = null;
+  if (url) URL.revokeObjectURL(url);
+  url = URL.createObjectURL(f);
+  video.src = url;
+  $('fname').textContent = f.name;
+  $('fmeta').textContent = (f.size / 1048576).toFixed(1) + ' MB';
+  video.onloadedmetadata = () => { $('fmeta').textContent = dur(video.duration) + ' · ' + (f.size / 1048576).toFixed(1) + ' MB'; };
+  $('drop').hidden = true; $('work').classList.add('on');
+  history = []; $('undo').disabled = true;
+  setCaps([], false);
+  $('status').hidden = true;
+}
+$('file').onchange = e => { loadFile(e.target.files[0]); e.target.value = ''; };
+const drop = $('drop');
+['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => loadFile(e.dataTransfer.files[0]));
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]); });
+
+// status
+function status(text, frac) {
+  $('status').hidden = false;
+  $('stText').innerHTML = text;
+  $('stPct').textContent = frac == null ? '' : Math.round(frac * 100) + '%';
+  $('stBar').style.width = (frac == null ? 0 : frac * 100) + '%';
+}
+
+// audio extraction: decode at 16 kHz mono
+async function getAudio() {
+  if (audio) return audio;
+  status('Reading the sound track…', null);
+  const buf = await file.arrayBuffer();
+  const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const ctx = new Ctx(1, 16000, 16000);
+  let ab;
+  try { ab = await ctx.decodeAudioData(buf); }
+  catch (e) { throw new Error('This browser could not read the sound in this file. Try Chrome, or convert the video to MP4.'); }
+  const n = ab.length, out = new Float32Array(n);
+  for (let c = 0; c < ab.numberOfChannels; c++) { const d = ab.getChannelData(c); for (let i = 0; i < n; i++) out[i] += d[i] / ab.numberOfChannels; }
+  if (ab.sampleRate !== 16000) throw new Error('Audio could not be resampled.');
+  audio = out;
+  return out;
+}
+
+// split audio into ~60s pieces, cutting at the quietest moment near each boundary
+function pieces(a) {
+  const SR = 16000, target = 60 * SR, win = 8 * SR, hop = SR / 50, res = [];
+  let start = 0;
+  while (start < a.length) {
+    let end = start + target;
+    if (end + win >= a.length) end = a.length;
+    else {
+      let best = end, be = 1e9;
+      for (let p = end - win; p < end + win; p += hop) { let e = 0; for (let i = p; i < p + hop; i++) e += a[i] * a[i]; if (e < be) { be = e; best = p; } }
+      end = best;
+    }
+    let e = 0; for (let i = start; i < end; i += 4) e += a[i] * a[i];
+    res.push({ start, end, rms: Math.sqrt(e / ((end - start) / 4)) });
+    start = end;
+  }
+  return res;
+}
+
+// worker
+let worker = null, pending = null;
+function getWorker() {
+  if (worker) return worker;
+  const blob = new Blob([$('workerSrc').textContent], { type: 'text/javascript' });
+  worker = new Worker(URL.createObjectURL(blob));
+  worker.onmessage = ({ data }) => {
+    if (data.type === 'dl') status(`Downloading speech model, ${(data.loaded / 1048576).toFixed(0)} of ${(data.total / 1048576).toFixed(0)} MB (first time only)`, data.loaded / data.total);
+    else if (pending) { const p = pending; pending = null; data.type === 'error' ? p.reject(new Error(data.message)) : p.resolve(data); }
+  };
+  worker.onerror = e => { if (pending) { pending.reject(new Error(e.message || 'Speech model failed to start')); pending = null; } };
+  return worker;
+}
+const ask = (msg, transfer) => new Promise((resolve, reject) => { pending = { resolve, reject }; getWorker().postMessage(msg, transfer || []); });
+
+// split a timed chunk into captions no longer than maxChars
+function splitChunk(start, end, text, maxChars) {
+  text = text.trim().replace(/\s+/g, ' ');
+  if (!text) return [];
+  if (text.length <= maxChars) return [{ start, end, text }];
+  const words = text.split(' '), groups = []; let cur = '';
+  for (const w of words) {
+    if (cur && (cur + ' ' + w).length > maxChars) { groups.push(cur); cur = w; }
+    else cur = cur ? cur + ' ' + w : w;
+    if (/[.?!]$/.test(cur) && cur.length > maxChars * 0.45) { groups.push(cur); cur = ''; }
+  }
+  if (cur) groups.push(cur);
+  const total = groups.reduce((s, g) => s + g.length, 0); let t = start;
+  return groups.map(g => { const d = (end - start) * g.length / total; const c = { start: t, end: t + d, text: g }; t += d; return c; });
+}
+
+async function generate() {
+  if (!file || running) return;
+  running = true; $('go').disabled = true; $('stop').hidden = false; $('burn').disabled = true;
+  const t0 = performance.now();
+  try {
+    const a = await getAudio();
+    const total = a.length / 16000;
+    const device = navigator.gpu && (await navigator.gpu.requestAdapter().catch(() => null)) ? 'webgpu' : 'wasm';
+    status('Loading speech model…', null);
+    const ready = await ask({ type: 'load', model: $('model').value, device });
+    const maxChars = Math.max(16, +$('maxChars').value || 64);
+    const parts = pieces(a), lang = $('lang').value || null, task = $('task').value;
+    pushHistory();
+    caps = []; render();
+    let done = 0;
+    for (const p of parts) {
+      if (!running) break;
+      const eta = done > 0 ? ' · about ' + dur((performance.now() - t0) / 1000 / done * (total - done)) + ' left' : '';
+      status(`Listening… ${dur(p.start / 16000)} of ${dur(total)}${eta} <span style="color:var(--mute)">(${ready.device === 'webgpu' ? 'GPU' : 'CPU'})</span>`, done / total);
+      const offset = p.start / 16000, len = (p.end - p.start) / 16000;
+      if (p.rms > 0.002) {
+        const seg = a.slice(p.start, p.end);
+        const res = await ask({ type: 'run', audio: seg, language: lang, task, id: p.start }, [seg.buffer]);
+        if (!running) break;
+        let prev = '';
+        for (const c of res.chunks) {
+          const txt = (c.text || '').trim();
+          if (!txt || txt === prev || /^\[.*\]$|^\(.*\)$/.test(txt)) continue;
+          prev = txt;
+          const s = offset + (c.timestamp[0] ?? 0), e = offset + Math.min(c.timestamp[1] ?? len, len);
+          caps.push(...splitChunk(s, Math.max(e, s + 0.5), txt, maxChars));
+        }
+        render();
+      }
+      done += len;
+    }
+    fixOverlaps();
+    render();
+    if (running) { status(`Done. ${caps.length} captions for ${dur(total)} of video.`, 1); toast('Captions ready'); }
+    else status('Stopped. You can keep the captions made so far.', done / total);
+  } catch (e) {
+    if (!running) { status('Stopped. You can keep the captions made so far.', null); fixOverlaps(); render(); }
+    else {
+    $('status').hidden = false; $('stText').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; $('stPct').textContent = '';
+    console.error(e);
+    }
+  }
+  running = false; $('go').disabled = false; $('stop').hidden = true; $('burn').disabled = false;
+}
+$('go').onclick = generate;
+$('stop').onclick = () => { running = false; if (worker) { worker.terminate(); worker = null; } if (pending) { pending.reject(new Error('Stopped.')); pending = null; } };
+
+function fixOverlaps() {
+  caps.sort((a, b) => a.start - b.start);
+  for (let i = 0; i < caps.length - 1; i++) if (caps[i].end > caps[i + 1].start) caps[i].end = Math.max(caps[i].start + 0.2, caps[i + 1].start);
+}
+
+// caption list
+function pushHistory() { history.push(JSON.stringify(caps)); if (history.length > 100) history.shift(); $('undo').disabled = false; }
+function setCaps(c, hist = true) { if (hist) pushHistory(); caps = c; render(); }
+$('undo').onclick = () => { if (!history.length) return; caps = JSON.parse(history.pop()); $('undo').disabled = !history.length; render(); };
+document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !/TEXTAREA|INPUT/.test(document.activeElement.tagName)) { e.preventDefault(); $('undo').click(); } });
+
+function render() {
+  $('count').textContent = caps.length ? '(' + caps.length + ')' : '';
+  const list = $('list');
+  if (!caps.length) { list.innerHTML = '<div class="empty">Captions will appear here as they are made. Click a caption to jump to it.</div>'; return; }
+  const keep = list.scrollTop;
+  list.innerHTML = caps.map((c, i) => `<div class="cap-row" data-i="${i}">
+    <span class="n">${i + 1}</span>
+    <div class="times"><input data-k="start" value="${fmt(c.start, '.')}" aria-label="Start time"> → <input data-k="end" value="${fmt(c.end, '.')}" aria-label="End time"></div>
+    <div class="acts" style="grid-row:span 2"><button class="icon" data-a="play" title="Play from here" aria-label="Play from here">▶</button><button class="icon" data-a="ins" title="Add caption after" aria-label="Add caption after">+</button><button class="icon" data-a="del" title="Delete" aria-label="Delete">×</button></div>
+    <span></span><textarea rows="2" aria-label="Caption ${i + 1} text">${esc(c.text)}</textarea>
+  </div>`).join('');
+  list.scrollTop = running ? list.scrollHeight : keep;
+  highlight(true);
+}
+const list = $('list');
+list.addEventListener('change', e => {
+  const row = e.target.closest('.cap-row'); if (!row) return; const c = caps[+row.dataset.i];
+  if (e.target.tagName === 'TEXTAREA') { pushHistory(); c.text = e.target.value; }
+  else { const v = parse(e.target.value); if (v == null) { e.target.value = fmt(c[e.target.dataset.k], '.'); return; } pushHistory(); c[e.target.dataset.k] = v; if (c.end < c.start) c.end = c.start + 0.5; e.target.value = fmt(v, '.'); }
+  updateOverlay();
+});
+list.addEventListener('click', e => {
+  const row = e.target.closest('.cap-row'); if (!row) return; const i = +row.dataset.i; const b = e.target.closest('button');
+  if (!b) { if (!e.target.matches('textarea,input')) { video.currentTime = caps[i].start + 0.01; } return; }
+  if (b.dataset.a === 'play') { video.currentTime = caps[i].start + 0.01; video.play(); }
+  else if (b.dataset.a === 'del') { pushHistory(); caps.splice(i, 1); render(); }
+  else if (b.dataset.a === 'ins') { pushHistory(); const s = caps[i].end, n = caps[i + 1] ? caps[i + 1].start : s + 2; caps.splice(i + 1, 0, { start: s, end: Math.max(n, s + 1), text: '' }); render(); list.querySelector(`[data-i="${i + 1}"] textarea`).focus(); }
+});
+$('add').onclick = () => { pushHistory(); const t = video.currentTime || 0; caps.push({ start: t, end: t + 2, text: 'New caption' }); caps.sort((a, b) => a.start - b.start); render(); const i = caps.findIndex(c => c.start === t); const ta = list.querySelector(`[data-i="${i}"] textarea`); ta?.focus(); ta?.select(); };
+$('replBtn').onclick = () => {
+  const f = $('find').value; if (!f) return; const r = $('repl').value; let n = 0;
+  const re = new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  const next = caps.map(c => { const t = c.text.replace(re, () => { n++; return r; }); return { ...c, text: t }; });
+  if (!n) { toast('No matches'); return; }
+  setCaps(next); toast(`Replaced ${n} time${n > 1 ? 's' : ''}`);
+};
+$('find').oninput = () => { const f = $('find').value.toLowerCase(); list.querySelectorAll('.cap-row').forEach(r => { r.hidden = f && !caps[+r.dataset.i].text.toLowerCase().includes(f); }); };
+$('shiftBtn').onclick = () => { const s = parseFloat($('shift').value) || 0; if (!s || !caps.length) return; setCaps(caps.map(c => ({ ...c, start: Math.max(0, c.start + s), end: Math.max(0.1, c.end + s) }))); toast(`Shifted ${s > 0 ? '+' : ''}${s}s`); };
+
+// live preview
+let lastIdx = -1;
+const capAt = t => caps.findIndex(c => t >= c.start && t < c.end);
+function style() { return { size: +$('stSize').value, pos: $('stPos').value, color: $('stColor').value, box: $('stBox').checked }; }
+function updateOverlay() {
+  const st = style(), ov = $('overlay'), sp = $('ovText');
+  const h = video.getBoundingClientRect().height || 300;
+  const i = capAt(video.currentTime);
+  sp.textContent = i >= 0 ? lines(caps[i].text) : '';
+  sp.style.fontSize = Math.max(12, h * st.size) + 'px';
+  sp.style.color = st.color;
+  sp.style.background = st.box ? 'rgba(0,0,0,.78)' : 'transparent';
+  sp.style.textShadow = st.box ? 'none' : '0 0 4px #000, 0 2px 3px #000';
+  ov.style.top = st.pos === 'top' ? '6%' : 'auto'; ov.style.bottom = st.pos === 'top' ? 'auto' : '14%';
+}
+function highlight(force) {
+  const i = capAt(video.currentTime);
+  if (i === lastIdx && !force) return;
+  list.querySelector('.cap-row.now')?.classList.remove('now');
+  lastIdx = i;
+  const r = list.querySelector(`[data-i="${i}"]`);
+  if (r) { r.classList.add('now'); if (!video.paused && !running) { const lr = list.getBoundingClientRect(), rr = r.getBoundingClientRect(); if (rr.top < lr.top || rr.bottom > lr.bottom) list.scrollTop += rr.top - lr.top - 60; } }
+}
+video.addEventListener('timeupdate', () => { updateOverlay(); highlight(); });
+video.addEventListener('seeked', () => { updateOverlay(); highlight(); });
+['stSize', 'stPos', 'stColor', 'stBox'].forEach(id => $(id).addEventListener('change', updateOverlay));
+const ro = new ResizeObserver(updateOverlay); ro.observe(video);
+
+// exports
+const base = () => (file ? file.name.replace(/\.[^.]+$/, '') : 'captions');
+const srt = () => caps.map((c, i) => `${i + 1}\n${fmt(c.start)} --> ${fmt(c.end)}\n${lines(c.text)}\n`).join('\n');
+const vtt = () => 'WEBVTT\n\n' + caps.map((c, i) => `${i + 1}\n${fmt(c.start, '.')} --> ${fmt(c.end, '.')}\n${lines(c.text)}\n`).join('\n');
+const txt = () => caps.map(c => c.text.trim()).join('\n');
+function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+document.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => {
+  if (!caps.length) { toast('Make captions first'); return; }
+  const k = b.dataset.dl, body = k === 'srt' ? srt() : k === 'vtt' ? vtt() : txt();
+  save(new Blob([body], { type: 'text/plain;charset=utf-8' }), base() + '.' + k);
+});
+$('copy').onclick = async () => { if (!caps.length) { toast('Make captions first'); return; } try { await navigator.clipboard.writeText(srt()); toast('SRT copied'); } catch { toast('Copy was blocked by the browser'); } };
+
+// burn captions into a new video
+function drawCap(ctx, W, H, text, st) {
+  if (!text) return;
+  const fs = Math.round(H * st.size); ctx.font = `600 ${fs}px Inter, Arial, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const ls = lines(text).split('\n'), lh = fs * 1.3, pad = fs * 0.35;
+  const w = Math.max(...ls.map(l => ctx.measureText(l).width));
+  const blockH = ls.length * lh;
+  const top = st.pos === 'top' ? H * 0.06 : H * 0.86 - blockH;
+  if (st.box) { ctx.fillStyle = 'rgba(0,0,0,.78)'; const x = W / 2 - w / 2 - pad * 1.6, y = top - pad; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w + pad * 3.2, blockH + pad * 2, fs * 0.3) : ctx.rect(x, y, w + pad * 3.2, blockH + pad * 2); ctx.fill(); }
+  ls.forEach((l, i) => { const y = top + lh * i + lh / 2; if (!st.box) { ctx.lineWidth = fs * 0.16; ctx.strokeStyle = '#000'; ctx.lineJoin = 'round'; ctx.strokeText(l, W / 2, y); } ctx.fillStyle = st.color; ctx.fillText(l, W / 2, y); });
+}
+async function burn() {
+  if (!caps.length) { toast('Make captions first'); return; }
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { toast('This browser cannot record video. Try Chrome.'); return; }
+  const v = document.createElement('video'); v.src = url; v.playsInline = true; v.crossOrigin = 'anonymous';
+  await new Promise((r, j) => { v.onloadedmetadata = r; v.onerror = () => j(new Error('Video could not be opened')); });
+  if (!v.videoWidth) { toast('This file has no picture to burn captions into'); return; }
+  const W = v.videoWidth, H = v.videoHeight, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const ctx = cv.getContext('2d');
+  const actx = new AudioContext(); const src = actx.createMediaElementSource(v); const dest = actx.createMediaStreamDestination(); src.connect(dest);
+  const stream = new MediaStream([...cv.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const types = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+  const mime = types.find(t => MediaRecorder.isTypeSupported(t)) || '';
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: Math.min(12e6, W * H * 30 * 0.12) });
+  const parts = []; rec.ondataavailable = e => e.data.size && parts.push(e.data);
+  const st = style(); let stopped = false;
+  burning = { cancel: () => { stopped = true; v.pause(); rec.state !== 'inactive' && rec.stop(); } };
+  $('burn').disabled = true; $('burnStop').hidden = false; $('go').disabled = true;
+  const frame = () => {
+    ctx.drawImage(v, 0, 0, W, H);
+    const i = caps.findIndex(c => v.currentTime >= c.start && v.currentTime < c.end);
+    if (i >= 0) drawCap(ctx, W, H, caps[i].text, st);
+    $('burnHint').textContent = `Recording… ${dur(v.currentTime)} of ${dur(v.duration)} (${Math.round(v.currentTime / v.duration * 100)}%). Keep this tab open.`;
+    if (!v.paused && !v.ended) v.requestVideoFrameCallback ? v.requestVideoFrameCallback(frame) : requestAnimationFrame(frame);
+  };
+  const done = new Promise(r => rec.onstop = r);
+  v.onended = () => rec.state !== 'inactive' && rec.stop();
+  rec.start(1000);
+  await actx.resume();
+  await v.play();
+  frame();
+  await done;
+  actx.close(); burning = null;
+  $('burn').disabled = false; $('burnStop').hidden = true; $('go').disabled = false;
+  if (stopped) { $('burnHint').textContent = 'Cancelled.'; return; }
+  const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+  save(new Blob(parts, { type: mime || 'video/webm' }), base() + '-captioned.' + ext);
+  $('burnHint').textContent = `Done. Saved ${base()}-captioned.${ext}.`;
+}
+$('burn').onclick = () => burn().catch(e => { $('burnHint').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; burning = null; $('burn').disabled = false; $('burnStop').hidden = true; $('go').disabled = false; });
+$('burnStop').onclick = () => burning && burning.cancel();
+}
+</script>
+</body>
+</html>
